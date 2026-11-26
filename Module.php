@@ -155,9 +155,33 @@ class Module extends \Aurora\System\Module\AbstractModule
 
             if ($oFileInfo && class_exists('ZipArchive')) {
                 $za = new \ZipArchive();
-                $za->open($oFileInfo->RealPath);
-                $mResult = $za->getStream($sIndex);
-                if (\is_resource($mResult)) {
+                $mResult = false;
+                if ($za->open($oFileInfo->RealPath) !== true) {
+                    return;
+                }
+                $aStat = $za->statName($sIndex);
+                $iLimitMb = $this->getModuleSettings()->MaxUncompressedFileSizeMb;
+                if (!$aStat || $iLimitMb <= 0 || $aStat['size'] < 0 || $aStat['size'] >= PHP_INT_MAX
+                    || $aStat['size'] > $iLimitMb * 1048576) {
+                    $za->close();
+                    return true;
+                }
+
+                $rEntry = $za->getStream($sIndex);
+                if (\is_resource($rEntry)) {
+                    $rTemp = \fopen('php://temp', 'w+b');
+                    if ($rTemp !== false) {
+                        $iCopied = \stream_copy_to_stream($rEntry, $rTemp, $aStat['size'] + 1);
+                        if ($iCopied === $aStat['size'] && \rewind($rTemp)) {
+                            $mResult = $rTemp;
+                        } else {
+                            \fclose($rTemp);
+                        }
+                    }
+                    \fclose($rEntry);
+                }
+                $za->close();
+                if ($mResult !== false) {
                     $aArgs['Name'] = \basename($sIndex);
                     return true;
                 }
